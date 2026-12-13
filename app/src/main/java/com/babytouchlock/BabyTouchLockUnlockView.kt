@@ -46,6 +46,11 @@ class BabyTouchLockUnlockView @JvmOverloads constructor(
     private var sliderThumb: TextView? = null
     private var onUnlockConfirmed: (() -> Unit)? = null
 
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        BabyTouchLockAccessibilityService.markUserActivity()
+        return super.dispatchTouchEvent(ev)
+    }
+
     init {
         isFocusable = false
         isFocusableInTouchMode = false

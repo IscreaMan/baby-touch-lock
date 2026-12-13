@@ -23,6 +23,7 @@ package com.babytouchlock
 import android.content.Context
 import android.os.SystemClock
 import android.util.AttributeSet
+import android.view.MotionEvent
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
@@ -54,6 +55,11 @@ class PinPadView @JvmOverloads constructor(
     private val entered = StringBuilder()
     private var failedAttempts = 0
     private var lockoutUntil = 0L
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        BabyTouchLockAccessibilityService.markUserActivity()
+        return super.dispatchTouchEvent(ev)
+    }
 
     private var verifier: ((String) -> Boolean)? = null
     private var onSuccess: (() -> Unit)? = null

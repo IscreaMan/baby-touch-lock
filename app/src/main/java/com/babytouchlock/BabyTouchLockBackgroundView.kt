@@ -48,6 +48,11 @@ class BabyTouchLockBackgroundView(
 
     private val exclusionRects = listOf(Rect())
 
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        BabyTouchLockAccessibilityService.markUserActivity()
+        return super.dispatchTouchEvent(ev)
+    }
+
     init {
         isFocusable = false
         isFocusableInTouchMode = false

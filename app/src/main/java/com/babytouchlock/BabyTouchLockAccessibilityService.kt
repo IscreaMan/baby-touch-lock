@@ -33,6 +33,8 @@ import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
+import android.provider.Settings
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -83,8 +85,11 @@ class BabyTouchLockAccessibilityService : AccessibilityService() {
     private val screenStateReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action == Intent.ACTION_SCREEN_OFF && isLocked) {
-                if (PreferencesManager.isAutoWakePowerEnabled(this@BabyTouchLockAccessibilityService)) {
-                    // Screen turned off: trigger immediate wake-up via WakeUpActivity
+                if (PreferencesManager.isAutoWakePowerEnabled(this@BabyTouchLockAccessibilityService) &&
+                    !isScreenOffCausedByTimeout()
+                ) {
+                    // Screen turned off by the power key: trigger immediate wake-up via WakeUpActivity.
+                    // Screen-off caused by the system inactivity timeout is respected (no wake-up).
                     wakeScreenUp()
                 }
             }
@@ -208,6 +213,7 @@ class BabyTouchLockAccessibilityService : AccessibilityService() {
     private fun showLockWindows() {
         if (isLocked) return
         isLocked = true
+        markUserActivity()
         BabyTouchLockTileService.updateTile(this, true)
 
         val wm = windowManager ?: (getSystemService(WINDOW_SERVICE) as WindowManager).also { windowManager = it }
@@ -231,8 +237,9 @@ class BabyTouchLockAccessibilityService : AccessibilityService() {
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
                     WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                    LEGACY_FLAG_FULLSCREEN or
-                    WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON,
+                    LEGACY_FLAG_FULLSCREEN,
+            // FLAG_KEEP_SCREEN_ON intentionally removed: the display follows the system
+            // screen-off timeout while the touch lock is active.
             PixelFormat.TRANSLUCENT
         )
 
@@ -407,7 +414,24 @@ class BabyTouchLockAccessibilityService : AccessibilityService() {
         }
     }
 
+    /**
+     * Heuristic: the screen-off is treated as caused by the system inactivity timeout when no
+     * user interaction (touch on any overlay window or key press) happened for at least
+     * the configured screen-off timeout (minus a small tolerance). Otherwise it is assumed
+     * that the power key was pressed (e.g. by the child).
+     */
+    private fun isScreenOffCausedByTimeout(): Boolean {
+        val timeoutMs = try {
+            Settings.System.getLong(contentResolver, Settings.System.SCREEN_OFF_TIMEOUT)
+        } catch (_: Exception) {
+            DEFAULT_SCREEN_OFF_TIMEOUT_MS
+        }
+        val idleMs = SystemClock.elapsedRealtime() - lastUserActivityRealtime
+        return idleMs >= timeoutMs - SCREEN_OFF_TIMEOUT_TOLERANCE_MS
+    }
+
     private fun wakeScreenUp() {
+        markUserActivity()
         try {
             val powerManager = getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
             val timeout = resources.getInteger(R.integer.screen_wake_lock_timeout_ms).toLong()
@@ -450,6 +474,10 @@ class BabyTouchLockAccessibilityService : AccessibilityService() {
             return super.onKeyEvent(event)
         }
 
+        if (event.keyCode != KeyEvent.KEYCODE_POWER) {
+            markUserActivity()
+        }
+
         val blockVolume = PreferencesManager.isBlockVolumeEnabled(this)
 
         when (event.keyCode) {
@@ -490,5 +518,18 @@ class BabyTouchLockAccessibilityService : AccessibilityService() {
 
         var instance: BabyTouchLockAccessibilityService? = null
         var isLocked = false
+
+        private const val DEFAULT_SCREEN_OFF_TIMEOUT_MS = 30_000L
+        private const val SCREEN_OFF_TIMEOUT_TOLERANCE_MS = 2_000L
+
+        /** Time ([SystemClock.elapsedRealtime]) of the last user interaction while locked. */
+        @Volatile
+        var lastUserActivityRealtime = 0L
+            private set
+
+        /** Called from the overlay views on every touch, and on key presses. */
+        fun markUserActivity() {
+            lastUserActivityRealtime = SystemClock.elapsedRealtime()
+        }
     }
 }
